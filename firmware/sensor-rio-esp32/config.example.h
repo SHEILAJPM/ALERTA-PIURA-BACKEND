@@ -29,7 +29,7 @@
 #define ALTURA_MONTAJE_CM 40.0
 
 // Cada cuánto se manda una lectura. El backend acepta hasta 60 por minuto.
-#define INTERVALO_ENVIO_MS 5000
+#define INTERVALO_ENVIO_MS 2000
 
 // Temperatura del aire aproximada (°C). El sonido viaja más rápido con calor:
 // en Piura (~28 °C) ignorar esto da ~1.5 % de error en la distancia.

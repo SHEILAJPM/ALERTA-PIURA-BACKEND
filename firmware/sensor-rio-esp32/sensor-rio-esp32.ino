@@ -108,14 +108,17 @@ void conectarWiFi() {
   }
 }
 
+// Clientes globales y conexión reutilizada (keep-alive): abrir una conexión
+// HTTPS nueva en cada lectura (handshake TLS) sumaba 1-3 s de demora por envío.
+HTTPClient http;
+WiFiClientSecure clienteSeguro;
+WiFiClient clienteSimple;
+
 void enviarLectura(float nivelCm) {
   if (WiFi.status() != WL_CONNECTED) return;
 
   String url = URL_LECTURAS;
-  HTTPClient http;
-  WiFiClientSecure clienteSeguro;
-  WiFiClient clienteSimple;
-
+  http.setReuse(true);
   if (url.startsWith("https://")) {
     // Para un proyecto académico alcanza con cifrar sin validar el
     // certificado. En producción real, cargar el certificado raíz con
@@ -164,6 +167,12 @@ void loop() {
     return;
   }
 
+  // Muestra la distancia medida: sirve para calibrar ALTURA_MONTAJE_CM (con
+  // el recipiente vacío, la distancia debe ser igual a esa altura).
+  Serial.printf("# Distancia medida: %.1f cm\n", distancia);
+
+  // Una lectura suelta en 0 (eco falso) ya no apaga una alerta: el backend
+  // exige varias lecturas seguidas por debajo del umbral para bajar de estado.
   float nivel = ALTURA_MONTAJE_CM - distancia;
   if (nivel < 0) nivel = 0;
 

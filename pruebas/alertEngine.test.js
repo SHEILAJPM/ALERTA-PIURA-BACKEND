@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { calcularEstado, procesarLectura } from "../src/servicios/alertEngine.js";
+import { calcularEstado, decidirEstado, procesarLectura } from "../src/servicios/alertEngine.js";
 import { pool } from "../bd/pool.js";
 
 test("calcularEstado: normal por debajo de prealerta", () => {
@@ -88,4 +88,21 @@ test("procesarLectura: sensor inexistente responde 404 sin dejar la transacción
   );
   assert.equal(cliente.consultas.at(-1), "ROLLBACK");
   assert.ok(cliente.liberado);
+});
+
+test("decidirEstado: subir de estado es inmediato", () => {
+  assert.equal(decidirEstado("normal", ["alerta_roja"]), "alerta_roja");
+  assert.equal(decidirEstado("prealerta", ["alerta_roja", "prealerta", "prealerta"]), "alerta_roja");
+  assert.equal(decidirEstado(null, ["prealerta"]), "prealerta");
+});
+
+test("decidirEstado: una lectura falsa de 0 cm no apaga la alerta roja", () => {
+  assert.equal(decidirEstado("alerta_roja", ["normal", "alerta_roja", "alerta_roja"]), "alerta_roja");
+  assert.equal(decidirEstado("alerta_roja", ["normal", "normal", "alerta_roja"]), "alerta_roja");
+});
+
+test("decidirEstado: baja tras 3 lecturas seguidas por debajo, al más grave de ellas", () => {
+  assert.equal(decidirEstado("alerta_roja", ["normal", "normal", "normal"]), "normal");
+  assert.equal(decidirEstado("alerta_roja", ["normal", "prealerta", "normal"]), "prealerta");
+  assert.equal(decidirEstado("prealerta", ["normal", "normal"]), "prealerta");
 });
