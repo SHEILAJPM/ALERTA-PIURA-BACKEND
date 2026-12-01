@@ -479,3 +479,148 @@ CREATE TABLE IF NOT EXISTS verificaciones_2fa (
   usado_en TIMESTAMPTZ,
   creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Avisos preventivos por lluvia fuerte pronosticada (ver
+-- src/servicios/avisoLluvia.js). Se guarda cada envío para no repetir el
+-- mismo aviso cada hora: el cron revisa el último por sensor, y eso tiene que
+-- sobrevivir a los reinicios del servidor (Render gratis duerme y se reinicia
+-- seguido). También queda como historial de qué se avisó y cuándo.
+CREATE TABLE IF NOT EXISTS avisos_lluvia (
+  id BIGSERIAL PRIMARY KEY,
+  sensor_id UUID NOT NULL REFERENCES sensores(id),
+  intensidad VARCHAR(20) NOT NULL,
+  maxima_mm_h NUMERIC(6,1) NOT NULL,
+  total_mm NUMERIC(6,1) NOT NULL,
+  probabilidad_max INT NOT NULL,
+  hora_maxima TEXT,
+  mensaje TEXT NOT NULL,
+  enviado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_avisos_lluvia_sensor_enviado ON avisos_lluvia (sensor_id, enviado_en DESC);
+
+-- Caídas de sensores (ver src/servicios/sensorCaido.js): una fila por cada
+-- vez que un sensor dejó de reportar más de 30 min. `hasta` NULL = sigue
+-- caído. Sirve para avisar al equipo una sola vez por caída (sobrevive a los
+-- reinicios del servidor) y como historial de cuánto tiempo estuvo sin señal.
+CREATE TABLE IF NOT EXISTS caidas_sensor (
+  id BIGSERIAL PRIMARY KEY,
+  sensor_id UUID NOT NULL REFERENCES sensores(id),
+  desde TIMESTAMPTZ NOT NULL,
+  hasta TIMESTAMPTZ,
+  avisado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_caidas_sensor_abierta
+  ON caidas_sensor (sensor_id) WHERE hasta IS NULL;
+
+-- ============================================================
+-- 6. ODS: inclusión (10.2 / 11.5), salud (3.3) y datos abiertos (17.18)
+-- ============================================================
+
+-- Registro VOLUNTARIO de quien necesita apoyo para evacuar (adulto mayor,
+-- movilidad reducida, gestante...). Lo marca la propia persona desde su
+-- perfil, con consentimiento explícito (apoyo_consentido_en = cuándo lo dio;
+-- NULL si nunca lo dio o lo retiró). Solo se usa para que Despacho priorice
+-- el SOS de esa persona; nunca se expone en listados públicos. Ver PATCH
+-- /api/auth/yo y GET /api/sos.
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS apoyo_evacuacion TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS apoyo_consentido_en TIMESTAMPTZ;
+
+-- Categoría opcional del reporte ciudadano (la elige quien reporta en el
+-- primer paso del formulario). Reportes viejos quedan en NULL. Permite contar,
+-- por ejemplo, los focos de agua estancada (criaderos de zancudo del dengue)
+-- después de una inundación.
+ALTER TABLE reportes_ciudadanos ADD COLUMN IF NOT EXISTS categoria VARCHAR(30);
+DO $$ BEGIN
+  ALTER TABLE reportes_ciudadanos ADD CONSTRAINT reportes_ciudadanos_categoria_check
+    CHECK (categoria IS NULL OR categoria IN (
+      'calle_inundada', 'desborde', 'lluvia', 'dano_vivienda',
+      'personas_riesgo', 'agua_estancada', 'otro'
+    ));
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_reportes_categoria_creado
+  ON reportes_ciudadanos (categoria, creado_en DESC);
+
+-- ============================================================
+-- 7. Avisos de enfermedad en la zona (ODS 3.3, vigilancia comunitaria)
+-- ============================================================
+
+-- Aviso ANÓNIMO de casos de enfermedad después del fenómeno: sin usuario, sin
+-- nombre, sin texto libre ni foto. La ubicación llega redondeada a unos 500 m
+-- (ver servicios/reportesSalud.js) para mostrar dónde aumentan los casos sin
+-- identificar viviendas. El resumen solo lo ven Defensa Civil y administradores.
+CREATE TABLE IF NOT EXISTS reportes_salud (
+  id BIGSERIAL PRIMARY KEY,
+  enfermedad VARCHAR(30) NOT NULL CHECK (enfermedad IN (
+    'fiebre_dengue', 'diarrea', 'piel', 'respiratoria', 'leptospirosis', 'otra'
+  )),
+  personas SMALLINT NOT NULL DEFAULT 1 CHECK (personas BETWEEN 1 AND 20),
+  ubicacion GEOMETRY(Point, 4326) NOT NULL,
+  creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_reportes_salud_creado ON reportes_salud (creado_en DESC);
+
+-- ============================================================
+-- 8. Uso de contenidos educativos (ODS 2.4 y 4.7)
+-- ============================================================
+
+-- Conteo ANÓNIMO de uso: solo qué contenido y cuándo (sin usuario, sin IP,
+-- sin ubicación). El navegador lo registra una vez por sesión, así una
+-- persona que recarga la página no infla la cifra. Ver rutas/uso.routes.js.
+CREATE TABLE IF NOT EXISTS uso_contenido (
+  id BIGSERIAL PRIMARY KEY,
+  recurso VARCHAR(20) NOT NULL,
+  accion VARCHAR(20) NOT NULL,
+  creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_uso_contenido_creado ON uso_contenido (creado_en DESC);
+
+-- Restricciones aparte (y re-creadas) para poder sumar contenidos nuevos sin
+-- borrar la tabla: plan familiar (11.5 / 13.3) y quiz de preparación (4.7).
+ALTER TABLE uso_contenido DROP CONSTRAINT IF EXISTS uso_contenido_recurso_check;
+ALTER TABLE uso_contenido ADD CONSTRAINT uso_contenido_recurso_check
+  CHECK (recurso IN ('agricultura', 'laboratorio', 'plan', 'quiz'));
+ALTER TABLE uso_contenido DROP CONSTRAINT IF EXISTS uso_contenido_accion_check;
+ALTER TABLE uso_contenido ADD CONSTRAINT uso_contenido_accion_check
+  CHECK (accion IN ('visita', 'simulacion', 'creado', 'completado'));
+
+-- ============================================================
+-- 9. Sexo y edad opcionales (ODS 5 y 10.2; desglose que pide Sendai)
+-- ============================================================
+
+-- Opcionales y solo para estadísticas agregadas del panel ODS: nunca se
+-- muestran a nadie. Año de nacimiento (no la fecha) porque basta para saber
+-- si alguien es adulto mayor.
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS sexo VARCHAR(20);
+DO $$ BEGIN
+  ALTER TABLE usuarios ADD CONSTRAINT usuarios_sexo_check
+    CHECK (sexo IS NULL OR sexo IN ('mujer', 'hombre', 'otro', 'prefiero_no_decir'));
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS anio_nacimiento SMALLINT;
+DO $$ BEGIN
+  ALTER TABLE usuarios ADD CONSTRAINT usuarios_anio_nacimiento_check
+    CHECK (anio_nacimiento IS NULL OR anio_nacimiento BETWEEN 1900 AND 2100);
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+-- ============================================================
+-- 10. Avisos de agua (ODS 6.1)
+-- ============================================================
+
+-- Aviso ANÓNIMO de problemas con el agua de la casa tras el fenómeno: sin
+-- usuario, sin texto libre. Ubicación redondeada a ~500 m, igual que los
+-- avisos de salud. El resumen solo lo ven Defensa Civil y administradores.
+CREATE TABLE IF NOT EXISTS reportes_agua (
+  id BIGSERIAL PRIMARY KEY,
+  tipo VARCHAR(20) NOT NULL CHECK (tipo IN ('sin_agua', 'agua_turbia', 'agua_olor')),
+  ubicacion GEOMETRY(Point, 4326) NOT NULL,
+  creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_reportes_agua_creado ON reportes_agua (creado_en DESC);

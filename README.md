@@ -15,6 +15,20 @@ En resumen, el servidor se encarga de:
 - Recibir los datos que manda el ESP32.
 - Guardar el historial de mediciones.
 - Calcular si el nivel del río está subiendo y qué tan rápido.
+- Consultar el pronóstico de lluvia de las próximas 24 h sobre cada sensor (Open-Meteo) y combinarlo con la subida del río en un nivel de riesgo (bajo, medio o alto).
+- Avisar por Telegram y push cuando se pronostica lluvia fuerte, aunque el río todavía esté bajo (revisión automática cada hora).
+- Avisar al equipo (correo a administradores y Defensa Civil, panel admin y los chats de `TELEGRAM_ADMIN_CHAT_IDS`) cuando un sensor pasa más de 30 minutos sin reportar, y otra vez cuando vuelve. Cada caída queda en la tabla `caidas_sensor`.
+- Calcular un puntaje de riesgo de 0 a 100 para la ubicación de cada persona, explicando de dónde sale cada punto:
+
+  | Factor   | Puntos | Regla                                                             | Dato                     |
+  | -------- | ------ | ----------------------------------------------------------------- | ------------------------ |
+  | Río      | 0 a 40 | % del límite de alerta roja × 30, +10 si está subiendo            | Sensor (últimos 30 min)  |
+  | Lluvia   | 0 a 25 | ligera 5 · moderada 15 · fuerte 25, multiplicado por probabilidad | Open-Meteo               |
+  | Zona     | 0 a 25 | zona de riesgo alto 25 · medio 15 · bajo 5                        | `zonas_riesgo` (PostGIS) |
+  | Albergue | −5     | si hay uno con espacio a menos de 2 km                            | `albergues` (PostGIS)    |
+
+  Menos de 35 es riesgo bajo, de 35 a 64 medio y desde 65 alto. Si el sensor no reporta o no hay pronóstico, la respuesta trae `datos_completos: false` para que la app no dé una falsa tranquilidad.
+
 - Avisar por WebSocket a la página web cuando algo cambia.
 - Mandar alertas por Telegram.
 
@@ -46,6 +60,7 @@ El backend recibe el dato
 - **PostgreSQL + PostGIS** — para guardar los datos y las ubicaciones en el mapa.
 - **WebSocket (ws)** — para mandar avisos en tiempo real.
 - **Telegram Bot API** — para las alertas por chat.
+- **Open-Meteo** — pronóstico de lluvia por hora (gratis, sin API key).
 
 ## Cómo configurarlo
 
@@ -67,7 +82,7 @@ JWT_SECRET=
 
 Algunas notas sobre esas variables:
 
-- Si dejas `SERIAL_PORT` vacío, el servidor no intenta leer el puerto serial. Sirve para probar solo con `npm run simulate`, sin tener el sensor conectado.
+- Si dejas `SERIAL_PORT` vacío, el servidor no intenta leer el puerto serial. Úsalo cuando el ESP32 manda sus lecturas por WiFi en vez de por cable.
 - Si dejas `CORS_ORIGIN` vacío, acepta pedidos de cualquier lado (cómodo para probar en tu compu). En producción hay que poner el dominio del frontend.
 - Si dejas `SENSOR_API_KEY` vacío, cualquiera puede mandar datos a `POST /api/lecturas` sin identificarse. Solo se recomienda dejarlo vacío mientras pruebas en tu compu.
 - `JWT_SECRET` sí o sí tiene que tener un valor, porque el servidor no arranca sin él. Para generar uno, corres esto en la terminal:
@@ -89,6 +104,7 @@ Todo el esquema está en [`bd/schema.sql`](bd/schema.sql) y se aplica corriendo 
 - `sensores` — un registro por cada ESP32 físico, con su ubicación y los niveles que disparan cada alerta.
 - `lecturas` — cada medición que manda el sensor. Como llegan cada pocos segundos, esta tabla crece rápido, así que está dividida por mes. Un script (`src/tareas/particionesCron.js`) se encarga de crear la partición del mes siguiente automáticamente.
 - `eventos_alerta` — guarda cada vez que el estado del río cambia (normal → prealerta → alerta roja), para no mandar el mismo aviso de Telegram varias veces seguidas.
+- `avisos_lluvia` — cada aviso preventivo de lluvia fuerte que se mandó. Sirve para no repetir el mismo aviso cada hora (espera 6 horas entre avisos de un mismo sensor) y como historial.
 - `suscriptores_telegram` — la lista de chats que reciben las alertas.
 
 **Lo de la parte ciudadana** (mapa y reportes):
@@ -142,15 +158,12 @@ npm run start    # sin reinicio automático
 
 Esto levanta la API, el WebSocket (los dos en el puerto 4000) y el bot de Telegram si pusiste el token.
 
-Si todavía no tienes el ESP32 conectado, puedes simular las mediciones desde otra terminal:
+Las lecturas llegan solo del sensor real (ESP32, ver `firmware/`), por dos caminos:
 
-```bash
-npm run simulate
-```
+- **Por WiFi:** el ESP32 hace `POST /api/lecturas` con la API key del sensor.
+- **Por cable USB:** si configuraste `SERIAL_PORT`, el servidor lee directo del puerto serial. El ESP32 manda una lectura por línea, ya sea un número (`12.4`) o un JSON (`{"nivel_cm":12.4}`).
 
-Así puedes probar todo (alertas, WebSocket, Telegram) sin necesidad del sensor físico.
-
-Cuando el ESP32 sí está conectado y configuraste `SERIAL_PORT`, el servidor lee directo del puerto serial y ya no hace falta el simulador. El ESP32 debe mandar una lectura por línea, ya sea un número (`12.4`) o un JSON (`{"nivel_cm":12.4}`).
+Si el sensor no está encendido, la app no inventa datos: muestra que no hay lecturas recientes.
 
 ## Pruebas
 
@@ -167,8 +180,10 @@ Corre con el test runner que ya trae Node, sin librerías extra. Prueba la lógi
 | GET    | `/health`                                          | Dice si el servidor y la base de datos están funcionando                           |
 | GET    | `/api/sensores`                                    | Lista de sensores registrados                                                      |
 | GET    | `/api/lecturas?sensor=&minutos=`                   | Historial de mediciones (por defecto, últimos 180 minutos)                         |
-| GET    | `/api/lecturas/ultima?sensor=`                     | Última medición y una predicción de cuánto puede tardar en crecer el río           |
-| POST   | `/api/lecturas` 🔒⏱                                | Registra una medición nueva. La usan el simulador y el ESP32                       |
+| GET    | `/api/lecturas/ultima?sensor=`                     | Última medición, predicción de crecida, pronóstico de lluvia y riesgo combinado    |
+| GET    | `/api/lecturas/lluvia?sensor=`                     | Pronóstico de lluvia de las próximas 24 h sobre el sensor (Open-Meteo)             |
+| GET    | `/api/riesgo?sensor=&lat=&lon=`                    | Puntaje de riesgo de 0 a 100 que explica cada factor y de qué dato viene           |
+| POST   | `/api/lecturas` 🔒⏱                                | Registra una medición nueva. La usa el ESP32 cuando manda por WiFi                 |
 | GET    | `/api/albergues`                                   | Lista de albergues activos                                                         |
 | POST   | `/api/albergues` 👷⏱                               | Crea un albergue nuevo                                                             |
 | PATCH  | `/api/albergues/:id/ocupacion` 👷⏱                 | Actualiza cuánta gente hay en un albergue                                          |
@@ -187,6 +202,7 @@ Corre con el test runner que ya trae Node, sin librerías extra. Prueba la lógi
 | POST   | `/api/push/suscribir` ⏱                            | Guarda una suscripción a notificaciones push                                       |
 | POST   | `/api/push/desuscribir` ⏱                          | Borra una suscripción a notificaciones push                                        |
 | GET    | `/api/alertas/historial?limite=`                   | El historial público de cambios de estado del río                                  |
+| GET    | `/api/alertas/avisos-lluvia?limite=`               | El historial público de avisos preventivos por lluvia fuerte                       |
 
 - 🔒 = necesita el header `x-api-key` si configuraste `SENSOR_API_KEY`.
 - 🔑 = necesita haber iniciado sesión.

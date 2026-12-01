@@ -108,14 +108,22 @@ void conectarWiFi() {
   }
 }
 
+// Clientes globales y conexión reutilizada (keep-alive): abrir una conexión
+// HTTPS nueva en cada lectura (handshake TLS) sumaba 1-3 s de demora por envío.
+HTTPClient http;
+WiFiClientSecure clienteSeguro;
+WiFiClient clienteSimple;
+
+// Vigía: si pasa este tiempo sin un envío exitoso, el ESP32 se reinicia solo
+// (conexión colgada, WiFi que no vuelve). Así el sensor no queda "dormido".
+const unsigned long REINICIO_SIN_ENVIO_MS = 60000;
+unsigned long ultimoEnvioOk = 0;
+
 void enviarLectura(float nivelCm) {
   if (WiFi.status() != WL_CONNECTED) return;
 
   String url = URL_LECTURAS;
-  HTTPClient http;
-  WiFiClientSecure clienteSeguro;
-  WiFiClient clienteSimple;
-
+  http.setReuse(true);
   if (url.startsWith("https://")) {
     // Para un proyecto académico alcanza con cifrar sin validar el
     // certificado. En producción real, cargar el certificado raíz con
@@ -133,11 +141,17 @@ void enviarLectura(float nivelCm) {
   String cuerpo = String("{\"sensor_codigo\":\"") + SENSOR_CODIGO + "\",\"nivel_cm\":" + String(nivelCm, 1) + "}";
   int codigo = http.POST(cuerpo);
   if (codigo == 201) {
+    ultimoEnvioOk = millis();
     Serial.printf("# Enviado OK (%d)\n", codigo);
+    http.end();
   } else {
-    Serial.printf("# Error al enviar: %d %s\n", codigo, http.getString().c_str());
+    Serial.printf("# Error al enviar: %d %s\n", codigo, codigo > 0 ? http.getString().c_str() : "");
+    // Conexión reutilizada que quedó muerta: se cierra para que el próximo
+    // envío abra una nueva en vez de seguir fallando.
+    http.end();
+    clienteSeguro.stop();
+    clienteSimple.stop();
   }
-  http.end();
 }
 
 void setup() {
@@ -151,9 +165,15 @@ void setup() {
   delay(500);
   Serial.println("# PIURA ALERTA - nodo sensor " SENSOR_CODIGO);
   conectarWiFi();
+  ultimoEnvioOk = millis();
 }
 
 void loop() {
+  if (millis() - ultimoEnvioOk > REINICIO_SIN_ENVIO_MS) {
+    Serial.println("# Más de 1 min sin enviar: reiniciando el ESP32");
+    delay(200);
+    ESP.restart();
+  }
   if (millis() - ultimoEnvio < INTERVALO_ENVIO_MS) return;
   ultimoEnvio = millis();
 
@@ -164,6 +184,12 @@ void loop() {
     return;
   }
 
+  // Muestra la distancia medida: sirve para calibrar ALTURA_MONTAJE_CM (con
+  // el recipiente vacío, la distancia debe ser igual a esa altura).
+  Serial.printf("# Distancia medida: %.1f cm\n", distancia);
+
+  // Una lectura suelta en 0 (eco falso) ya no apaga una alerta: el backend
+  // exige varias lecturas seguidas por debajo del umbral para bajar de estado.
   float nivel = ALTURA_MONTAJE_CM - distancia;
   if (nivel < 0) nivel = 0;
 

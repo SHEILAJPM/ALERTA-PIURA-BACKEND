@@ -17,7 +17,7 @@ function crearLimitador(windowMs, limit) {
 // Aplica a todo /api/*: protección general contra scraping/abuso básico.
 export const limitadorGeneral = crearLimitador(5 * 60 * 1000, 300);
 
-// Ingesta de lecturas: el simulador/ESP32 envía ~1 lectura cada pocos
+// Ingesta de lecturas: el ESP32 envía ~1 lectura cada pocos
 // segundos, así que el límite deja bastante margen sobre el uso normal.
 export const limitadorLecturas = crearLimitador(60 * 1000, 60);
 
@@ -48,3 +48,8 @@ export const limitadorDni = crearLimitador(10 * 60 * 1000, 20);
 // de un bloqueo por cuenta (que además abriría la puerta a bloquear a otro
 // usuario a propósito con solo su correo).
 export const limitadorLogin = crearLimitador(15 * 60 * 1000, 10);
+
+// Buscar direcciones en el mapa, con sugerencias mientras se escribe: cada
+// búsqueda consulta Photon (OpenStreetMap), un servicio gratuito que pide
+// uso razonable. El frontend espera a que la persona deje de escribir.
+export const limitadorGeocodificar = crearLimitador(10 * 60 * 1000, 150);

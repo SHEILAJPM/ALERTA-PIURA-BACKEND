@@ -22,10 +22,16 @@ import webhookStripeRouter from "./rutas/webhookStripe.routes.js";
 import asistenteRouter from "./rutas/asistente.routes.js";
 import chequeosRouter from "./rutas/chequeos.routes.js";
 import impactoRouter from "./rutas/impacto.routes.js";
+import riesgoRouter from "./rutas/riesgo.routes.js";
 import sosRouter from "./rutas/sos.routes.js";
 import configuracionRouter from "./rutas/configuracion.routes.js";
 import dniRouter from "./rutas/dni.routes.js";
 import simulacroRouter from "./rutas/simulacro.routes.js";
+import datosAbiertosRouter from "./rutas/datosAbiertos.routes.js";
+import saludRouter from "./rutas/salud.routes.js";
+import usoRouter from "./rutas/uso.routes.js";
+import aguaRouter from "./rutas/agua.routes.js";
+import geocodificarRouter from "./rutas/geocodificar.routes.js";
 import { manejadorErrores } from "./intermediarios/errorHandler.js";
 import { limitadorGeneral } from "./intermediarios/rateLimit.js";
 
@@ -57,7 +63,7 @@ app.use(
   cors(origenesPermitidos?.length ? { origin: [...origenesPermitidos, ...ORIGENES_APP_ANDROID] } : undefined)
 );
 // Log estructurado por request (método, ruta, status, tiempo de respuesta) —
-// en /health se apaga: el simulador/monitor de uptime le pega cada pocos
+// en /health se apaga: el monitor de uptime le pega cada pocos
 // segundos y ensuciaría los logs sin aportar nada. Serializers recortados a
 // propósito: los de pino-http por defecto vuelcan headers/CSP completos por
 // request, generan mucho volumen para el plan gratuito de un host de logs.
@@ -107,10 +113,16 @@ app.use("/api/reclamos-seguro", reclamosSeguroRouter);
 app.use("/api/asistente", asistenteRouter);
 app.use("/api/chequeos-seguridad", chequeosRouter);
 app.use("/api/impacto", impactoRouter);
+app.use("/api/riesgo", riesgoRouter);
 app.use("/api/sos", sosRouter);
 app.use("/api/configuracion", configuracionRouter);
 app.use("/api/dni", dniRouter);
 app.use("/api/simulacro", simulacroRouter);
+app.use("/api/datos-abiertos", datosAbiertosRouter);
+app.use("/api/salud", saludRouter);
+app.use("/api/uso", usoRouter);
+app.use("/api/agua", aguaRouter);
+app.use("/api/geocodificar", geocodificarRouter);
 
 // Sin esto Express responde un HTML "Cannot GET ..." y el frontend, que
 // siempre espera { error }, no puede mostrar el mensaje.
