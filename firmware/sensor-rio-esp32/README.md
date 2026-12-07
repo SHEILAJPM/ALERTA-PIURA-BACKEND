@@ -34,11 +34,13 @@ Mercado Libre). Verifícalos antes de comprar.
 | 3   | Resistencias de 220 Ω                                                   | Una por LED                               | S/ 0.50       |
 | 1   | Resistencia de 1 kΩ y una de 2 kΩ                                       | Divisor de voltaje del ECHO (5 V → 3.3 V) | S/ 0.50       |
 | 1   | Buzzer activo de 5 V                                                    | Alarma sonora local                       | S/ 2 – 4      |
-| 1   | Balde o recipiente transparente (~35 cm de alto) + regla                | El "río" de la maqueta                    | S/ 10 – 15    |
+| 1   | Recipiente transparente (~20 cm de alto) + regla                        | El "río" de la maqueta                    | S/ 10 – 15    |
 | 1   | Soporte para el sensor (palito de madera, cartón grueso o impresión 3D) | Fijarlo arriba del balde                  | S/ 0 – 5      |
 
-Con la maqueta se puede usar el sensor de prueba `RIO-PIURA-01` (prealerta a **10 cm**, alerta roja a
-**16 cm**): basta con echar agua al balde para que la app pase de normal a prealerta y a alerta roja.
+Con la maqueta se puede usar el sensor de prueba `RIO-PIURA-01` (prealerta a **6 cm**, alerta roja a
+**9 cm**): con un recipiente de ~20 cm basta con echar unos centímetros de agua para que la app pase de
+normal a prealerta y a alerta roja, sin gastar mucha agua. Si el sensor ya existía en la base de datos,
+cambia los umbrales en el panel admin (**Calibración**): el seed no los sobrescribe.
 
 ### Instalación real en el río (agrega ~S/ 140)
 
@@ -86,7 +88,9 @@ ECHO del sensor ──[ 1 kΩ ]──┬── GPIO 18 del ESP32
 2. Copia `config.example.h` como `config.h` en esta misma carpeta y completa estos datos:
    - el WiFi, que tiene que ser de 2.4 GHz (el hotspot del celular sirve);
    - `SENSOR_API_KEY`, el mismo valor que en el `.env` / Render del backend;
-   - `ALTURA_MONTAJE_CM`, que mides con una regla desde el sensor hasta el fondo.
+   - `ALTURA_MONTAJE_CM`, que mides con una regla desde el sensor hasta el fondo. Para comprobarla,
+     con el recipiente vacío el Monitor serie debe mostrar `# Distancia medida:` igual a ese valor
+     (si marca 22 cm y pusiste 20, el nivel saldrá 2 cm más bajo de lo real).
 3. Abre `sensor-rio-esp32.ino`, elige la placa **ESP32 Dev Module** y el puerto COM, y presiona
    **Subir**. Si no aparece el puerto, instala el driver **CP210x** o **CH340** (depende del chip USB de
    tu placa).
@@ -115,3 +119,5 @@ El backend lee las líneas `{"nivel_cm":...}` directamente (`src/servicios/seria
 | `Error al enviar: 404` / `500` | `SENSOR_CODIGO` no existe en el panel (Catálogo de Nodos)                                      |
 | `Error al enviar: -1` o `-11`  | Sin internet, o Render estaba dormido: el siguiente envío suele funcionar                      |
 | Nunca conecta al WiFi          | La red es de 5 GHz o la contraseña tiene un error                                              |
+| `Wrong boot mode detected`     | Al subir, mantén apretado **BOOT** hasta que salga `Connecting...`; luego aprieta **EN**        |
+| `waiting for download`         | El ESP32 quedó en modo de carga: suelta **BOOT** y aprieta **EN** para que arranque             |
