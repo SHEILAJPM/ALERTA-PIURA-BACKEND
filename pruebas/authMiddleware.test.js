@@ -57,7 +57,7 @@ test("autenticacionOpcional: sin token sigue sin req.usuario", () => {
 });
 
 test("autenticacionOpcional: con token válido setea req.usuario", () => {
-  const token = generarToken({ id: "u2", nombre: "Adrian" });
+  const token = generarToken({ id: "u2", nombre: "Sheila" });
   const req = crearReqFalso(`Bearer ${token}`);
   let siguienteLlamado = false;
   autenticacionOpcional(req, crearResFalso(), () => (siguienteLlamado = true));

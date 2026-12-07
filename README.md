@@ -1,9 +1,8 @@
 # PIURA ALERTA — Backend
 
-## Integrantes
+## Autora
 
-- **Sheila Jacqueline Principe Merino** — Hardware IoT y Backend
-- **Adrian Steven Juarez Panta** — Frontend UI/UX
+- **Sheila Jacqueline Principe Merino** — Hardware IoT, Backend y Frontend (única colaboradora)
 
 ## Qué es esto
 
