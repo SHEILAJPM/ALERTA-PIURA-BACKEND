@@ -164,6 +164,10 @@ void setup() {
   pinMode(PIN_BUZZER, OUTPUT);
   delay(500);
   Serial.println("# PIURA ALERTA - nodo sensor " SENSOR_CODIGO);
+  // Muestra la calibración cargada: así se confirma en el Monitor serie que el
+  // ESP32 tiene los mismos umbrales que el panel admin.
+  Serial.printf("# Calibracion: montaje %.1f cm, prealerta %.1f cm, alerta roja %.1f cm\n",
+                ALTURA_MONTAJE_CM, UMBRAL_PREALERTA_CM, UMBRAL_ALERTA_ROJA_CM);
   conectarWiFi();
   ultimoEnvioOk = millis();
 }

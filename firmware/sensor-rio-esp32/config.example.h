@@ -24,9 +24,9 @@
 
 // --- Montaje del sensor ---------------------------------------------------------
 // Distancia en cm desde la cara del sensor hasta el FONDO (nivel 0 del agua).
-// Mídela con una wincha una vez instalado. Ejemplo maqueta: balde de 35 cm con
-// el sensor 5 cm por encima del borde -> 40.
-#define ALTURA_MONTAJE_CM 40.0
+// Mídela con una wincha una vez instalado. Ejemplo maqueta: recipiente de 20 cm con
+// el sensor justo en el borde -> 20.
+#define ALTURA_MONTAJE_CM 20.0
 
 // Cada cuánto se manda una lectura. El backend acepta hasta 60 por minuto.
 #define INTERVALO_ENVIO_MS 2000
@@ -37,5 +37,5 @@
 
 // Umbrales locales para el LED y el buzzer: avisan en el mismo lugar aunque se
 // caiga el internet. Ponlos iguales a los del sensor en el panel admin.
-#define UMBRAL_PREALERTA_CM 10.0
-#define UMBRAL_ALERTA_ROJA_CM 16.0
+#define UMBRAL_PREALERTA_CM 6.0
+#define UMBRAL_ALERTA_ROJA_CM 9.0
